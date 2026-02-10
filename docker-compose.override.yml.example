@@ -1,0 +1,134 @@
+# ================================================
+# DOCKER COMPOSE OVERRIDE EXAMPLE
+# ================================================
+# File ini untuk override/customize docker-compose.yml
+# Copy file ini ke docker-compose.override.yml dan sesuaikan
+# Docker Compose akan otomatis merge dengan docker-compose.yml
+
+version: '3.8'
+
+services:
+  # Override GitLab configuration
+  gitlab:
+    # Tambah environment variables tambahan
+    environment:
+      # Debug mode (jangan gunakan di production!)
+      # GITLAB_LOG_LEVEL: debug
+      
+      # Custom locale
+      # LANG: en_US.UTF-8
+      
+      # Tambah konfigurasi OMNIBUS lainnya
+      GITLAB_OMNIBUS_CONFIG: |
+        # Existing config dari docker-compose.yml akan di-merge
+        
+        # Custom settings tambahan
+        gitlab_rails['monitoring_whitelist'] = ['127.0.0.0/8', '192.168.0.0/16']
+        
+        # LDAP Configuration (contoh)
+        # gitlab_rails['ldap_enabled'] = true
+        # gitlab_rails['ldap_servers'] = {
+        #   'main' => {
+        #     'label' => 'LDAP',
+        #     'host' =>  'ldap.example.com',
+        #     'port' => 389,
+        #     'uid' => 'sAMAccountName',
+        #     'bind_dn' => 'CN=query,DC=example,DC=com',
+        #     'password' => 'your_password',
+        #     'base' => 'DC=example,DC=com'
+        #   }
+        # }
+        
+        # Custom git configuration
+        # gitlab_rails['gitlab_default_can_create_group'] = false
+        # gitlab_rails['gitlab_username_changing_enabled'] = false
+    
+    # Development: Mount local files
+    # volumes:
+    #   - ./custom-config:/etc/gitlab/custom
+    
+    # Override resource limits untuk development
+    # deploy:
+    #   resources:
+    #     limits:
+    #       cpus: '4'
+    #       memory: 8G
+
+  # Override Traefik configuration
+  traefik:
+    # Enable debug logs
+    # command:
+    #   - "--log.level=DEBUG"
+    #   - "--api.insecure=true"  # Jangan gunakan di production!
+    
+    # Tambah labels
+    # labels:
+    #   - "custom.label=value"
+    
+    # Development: Expose dashboard tanpa auth
+    # ports:
+    #   - "8080:8080"
+
+  # Override PostgreSQL configuration
+  postgres:
+    # Custom PostgreSQL config
+    # command:
+    #   - "postgres"
+    #   - "-c"
+    #   - "max_connections=200"
+    #   - "-c"
+    #   - "shared_buffers=512MB"
+    
+    # Development: Expose PostgreSQL port
+    # ports:
+    #   - "5432:5432"
+
+  # Override Redis configuration
+  redis:
+    # Custom Redis config
+    # command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+    
+    # Development: Expose Redis port
+    # ports:
+    #   - "6379:6379"
+
+  # Tambah service development tools (contoh)
+  # adminer:
+  #   image: adminer
+  #   container_name: ${APP_NAME}-adminer
+  #   networks:
+  #     - internal
+  #     - external
+  #   labels:
+  #     - "traefik.enable=true"
+  #     - "traefik.http.routers.adminer.rule=Host(`adminer.${DOMAIN_GITLAB}`)"
+  #     - "traefik.http.routers.adminer.entrypoints=websecure"
+  #     - "traefik.http.routers.adminer.tls=true"
+  #   profiles:
+  #     - dev
+
+  # redis-commander:
+  #   image: rediscommander/redis-commander:latest
+  #   container_name: ${APP_NAME}-redis-commander
+  #   environment:
+  #     - REDIS_HOSTS=local:redis:6379:0:${REDIS_PASSWORD}
+  #   networks:
+  #     - internal
+  #     - external
+  #   labels:
+  #     - "traefik.enable=true"
+  #     - "traefik.http.routers.redis-commander.rule=Host(`redis.${DOMAIN_GITLAB}`)"
+  #     - "traefik.http.routers.redis-commander.entrypoints=websecure"
+  #     - "traefik.http.routers.redis-commander.tls=true"
+  #   profiles:
+  #     - dev
+
+# Custom networks
+# networks:
+#   monitoring:
+#     name: monitoring-network
+
+# Custom volumes
+# volumes:
+#   custom-data:
+#     driver: local

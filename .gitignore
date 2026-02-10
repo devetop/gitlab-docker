@@ -1,0 +1,133 @@
+# ================================================
+# GITLAB DOCKER GITIGNORE
+# ================================================
+
+# Environment Variables (SANGAT PENTING!)
+.env
+.env.local
+.env.*.local
+
+# Secrets (JANGAN PERNAH COMMIT!)
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+*_password.txt
+*_token.txt
+
+# SSL Certificates
+letsencrypt/
+*.cert
+*.csr
+
+# Backups (biasanya besar dan sensitif)
+backups/
+*.tar
+*.tar.gz
+*.sql
+*.sql.gz
+*.dump
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# GitLab Data
+gitlab-data/
+gitlab-config/
+gitlab-logs/
+
+# Database
+postgres-data/
+*.sqlite
+*.db
+
+# Redis
+redis-data/
+dump.rdb
+
+# Docker volumes (jika ada yang local)
+volumes/
+
+# Traefik
+traefik/acme.json
+traefik/*.cert
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.swp
+*.swo
+*~
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.project
+.classpath
+.settings/
+
+# OS
+Thumbs.db
+Desktop.ini
+.Spotlight-V100
+.Trashes
+
+# Node modules (jika ada custom scripts)
+node_modules/
+package-lock.json
+
+# Python (jika ada scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+venv/
+ENV/
+
+# Backup dari editor
+*.bak
+*.backup
+*~
+
+# Test files
+test/
+tests/
+*.test
+
+# CI/CD
+.gitlab-ci-local/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ================================================
+# FILES YANG HARUS DI-COMMIT
+# ================================================
+# !.env.example
+# !docker-compose.yml
+# !traefik/traefik.yml
+# !traefik/dynamic/
+# !scripts/
+# !README.md
+# !SETUP.md
+# !Makefile
+# !.gitignore

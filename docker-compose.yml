@@ -1,0 +1,382 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database (Terpisah untuk performa lebih baik)
+  postgres:
+    image: postgres:15-alpine
+    container_name: ${APP_NAME}-postgres
+    environment:
+      POSTGRES_DB: gitlabhq_production
+      POSTGRES_USER: gitlab
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - internal
+    secrets:
+      - db_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gitlab -d gitlabhq_production"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: ${APP_NAME}-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # GitLab Application
+  gitlab:
+    image: gitlab/gitlab-ce:${GITLAB_VERSION:-18.6.2-ce.0}
+    container_name: ${APP_NAME}
+    hostname: '${DOMAIN_GITLAB}'
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        # External URL
+        external_url 'https://${DOMAIN_GITLAB}'
+        
+        # GitLab Shell (SSH)
+        gitlab_rails['gitlab_shell_ssh_port'] = ${GITLAB_SSH_PORT:-2222}
+        
+        # Database Configuration (PostgreSQL eksternal)
+        gitlab_rails['db_adapter'] = 'postgresql'
+        gitlab_rails['db_encoding'] = 'unicode'
+        gitlab_rails['db_host'] = 'postgres'
+        gitlab_rails['db_port'] = 5432
+        gitlab_rails['db_database'] = 'gitlabhq_production'
+        gitlab_rails['db_username'] = 'gitlab'
+        gitlab_rails['db_password'] = '${DB_PASSWORD}'
+        
+        # Redis Configuration (Redis eksternal)
+        gitlab_rails['redis_host'] = 'redis'
+        gitlab_rails['redis_port'] = 6379
+        gitlab_rails['redis_password'] = '${REDIS_PASSWORD}'
+        
+        # Email Configuration
+        gitlab_rails['smtp_enable'] = ${SMTP_ENABLE:-false}
+        gitlab_rails['smtp_address'] = "${SMTP_ADDRESS}"
+        gitlab_rails['smtp_port'] = ${SMTP_PORT:-587}
+        gitlab_rails['smtp_user_name'] = "${SMTP_USERNAME}"
+        gitlab_rails['smtp_password'] = "${SMTP_PASSWORD}"
+        gitlab_rails['smtp_domain'] = "${SMTP_DOMAIN}"
+        gitlab_rails['smtp_authentication'] = "login"
+        gitlab_rails['smtp_enable_starttls_auto'] = true
+        gitlab_rails['smtp_tls'] = false
+        gitlab_rails['smtp_openssl_verify_mode'] = 'peer'
+        gitlab_rails['gitlab_email_from'] = '${GITLAB_EMAIL_FROM}'
+        gitlab_rails['gitlab_email_reply_to'] = '${GITLAB_EMAIL_REPLY_TO}'
+        
+        # Nginx Configuration (Traefik handle SSL)
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        nginx['proxy_set_headers'] = {
+          "X-Forwarded-Proto" => "https",
+          "X-Forwarded-Ssl" => "on"
+        }
+        
+        # Backup Configuration
+        gitlab_rails['backup_keep_time'] = 604800  # 7 days
+        gitlab_rails['backup_path'] = "/var/opt/gitlab/backups"
+        gitlab_rails['backup_archive_permissions'] = 0644
+        gitlab_rails['backup_upload_connection'] = {
+          'provider' => 'Local',
+          'local_root' => '/var/opt/gitlab/backups'
+        }
+        
+        # Security Settings
+        gitlab_rails['initial_root_password'] = "${GITLAB_ROOT_PASSWORD}"
+        gitlab_rails['display_initial_root_password'] = false
+        gitlab_rails['store_initial_root_password'] = false
+        
+        # Performance Settings
+        postgresql['shared_buffers'] = "256MB"
+        postgresql['max_worker_processes'] = 8
+        sidekiq['max_concurrency'] = 10
+        
+        # Disable unused services
+        prometheus_monitoring['enable'] = ${PROMETHEUS_ENABLE:-false}
+        grafana['enable'] = false
+        alertmanager['enable'] = false
+        
+        # GitLab Pages (optional)
+        pages_external_url "http://pages.${DOMAIN_GITLAB}"
+        gitlab_pages['enable'] = ${PAGES_ENABLE:-false}
+        
+        # Container Registry (optional)
+        registry_external_url 'https://registry.${DOMAIN_GITLAB}'
+        gitlab_rails['registry_enabled'] = ${REGISTRY_ENABLE:-false}
+        
+        # Time Zone
+        gitlab_rails['time_zone'] = '${TIMEZONE:-Asia/Jakarta}'
+        
+        # Logging
+        logging['logrotate_frequency'] = "daily"
+        logging['logrotate_size'] = nil
+        logging['logrotate_rotate'] = 30
+        logging['logrotate_compress'] = "compress"
+        logging['logrotate_method'] = "copytruncate"
+        logging['logrotate_delaycompress'] = "delaycompress"
+    
+    ports:
+      - '${GITLAB_SSH_PORT:-2222}:22'  # SSH on non-standard port
+    
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+      - gitlab-backups:/var/opt/gitlab/backups
+    
+    shm_size: '256m'
+    
+    networks:
+      - internal
+      - external
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    
+    secrets:
+      - db_password
+    
+    labels:
+      # Traefik Configuration
+      - "traefik.enable=true"
+      - "traefik.docker.network=${NETWORK}"
+      
+      # HTTP Router (Redirect to HTTPS)
+      - "traefik.http.routers.${APP_NAME}-http.rule=Host(`${DOMAIN_GITLAB}`)"
+      - "traefik.http.routers.${APP_NAME}-http.entrypoints=web"
+      - "traefik.http.routers.${APP_NAME}-http.middlewares=redirect-to-https"
+      
+      # HTTPS Router
+      - "traefik.http.routers.${APP_NAME}.rule=Host(`${DOMAIN_GITLAB}`)"
+      - "traefik.http.routers.${APP_NAME}.entrypoints=websecure"
+      - "traefik.http.routers.${APP_NAME}.service=${APP_NAME}"
+      - "traefik.http.routers.${APP_NAME}.tls=true"
+      - "traefik.http.routers.${APP_NAME}.tls.certresolver=${CERTRESOLVER}"
+      
+      # Service Configuration
+      - "traefik.http.services.${APP_NAME}.loadbalancer.server.port=80"
+      - "traefik.http.services.${APP_NAME}.loadbalancer.passhostheader=true"
+      
+      # Middleware
+      - "traefik.http.routers.${APP_NAME}.middlewares=gitlab-headers,compress@file,rate-limit@file"
+      
+      # Custom Headers Middleware
+      - "traefik.http.middlewares.gitlab-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.gitlab-headers.headers.customrequestheaders.X-Forwarded-Ssl=on"
+      - "traefik.http.middlewares.gitlab-headers.headers.sslredirect=true"
+      - "traefik.http.middlewares.gitlab-headers.headers.stsincludesubdomains=true"
+      - "traefik.http.middlewares.gitlab-headers.headers.stspreload=true"
+      - "traefik.http.middlewares.gitlab-headers.headers.stsseconds=31536000"
+      - "traefik.http.middlewares.gitlab-headers.headers.forcestsheader=true"
+      
+      # Redirect Middleware
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.permanent=true"
+      
+      # Metadata Labels
+      - "com.gitlab.description=GitLab CE Server"
+      - "com.gitlab.version=${GITLAB_VERSION:-18.6.2-ce.0}"
+      - "com.gitlab.maintainer=${MAINTAINER_EMAIL}"
+    
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/-/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s  # GitLab butuh waktu lama untuk start
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+        labels: "service,environment"
+    
+    restart: unless-stopped
+    
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+      resources:
+        limits:
+          cpus: '${CPU_LIMIT:-2}'
+          memory: ${MEMORY_LIMIT:-4G}
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+  # Traefik Reverse Proxy
+  traefik:
+    image: traefik:${TRAEFIK_VERSION:-v3.0}
+    container_name: traefik
+    environment:
+      - CF_API_EMAIL=${CLOUDFLARE_EMAIL}
+      - CF_DNS_API_TOKEN=${CLOUDFLARE_API_KEY}
+      - TZ=${TIMEZONE:-Asia/Jakarta}
+    
+    command:
+      - "--configFile=/etc/traefik/traefik.yml"
+    
+    ports:
+      - "80:80"
+      - "443:443"
+      - "${TRAEFIK_DASHBOARD_PORT:-8080}:8080"  # Dashboard (protected)
+    
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./letsencrypt:/letsencrypt
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    
+    networks:
+      - external
+    
+    labels:
+      # Dashboard Protection
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik-dashboard.rule=Host(`traefik.${DOMAIN_GITLAB}`)"
+      - "traefik.http.routers.traefik-dashboard.entrypoints=websecure"
+      - "traefik.http.routers.traefik-dashboard.tls=true"
+      - "traefik.http.routers.traefik-dashboard.tls.certresolver=${CERTRESOLVER}"
+      - "traefik.http.routers.traefik-dashboard.service=api@internal"
+      - "traefik.http.routers.traefik-dashboard.middlewares=traefik-auth"
+      - "traefik.http.middlewares.traefik-auth.basicauth.users=${TRAEFIK_DASHBOARD_USER}"
+    
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    restart: unless-stopped
+    
+    security_opt:
+      - no-new-privileges:true
+    
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # GitLab Runner (Optional)
+  gitlab-runner:
+    image: gitlab/gitlab-runner:${RUNNER_VERSION:-alpine}
+    container_name: ${APP_NAME}-runner
+    volumes:
+      - gitlab-runner-config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - internal
+    restart: unless-stopped
+    profiles:
+      - runner
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+
+# Networks
+networks:
+  internal:
+    name: ${APP_NAME}-internal
+    driver: bridge
+    internal: true
+  external:
+    external: true
+    name: ${NETWORK}
+
+# Volumes
+volumes:
+  postgres-data:
+    name: ${APP_NAME}-postgres-data
+    driver: local
+  redis-data:
+    name: ${APP_NAME}-redis-data
+    driver: local
+  gitlab-config:
+    name: ${APP_NAME}-config
+    driver: local
+  gitlab-logs:
+    name: ${APP_NAME}-logs
+    driver: local
+  gitlab-data:
+    name: ${APP_NAME}-data
+    driver: local
+  gitlab-backups:
+    name: ${APP_NAME}-backups
+    driver: local
+  gitlab-runner-config:
+    name: ${APP_NAME}-runner-config
+    driver: local
+
+# Secrets
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt

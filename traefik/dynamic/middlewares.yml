@@ -1,0 +1,132 @@
+# ================================================
+# TRAEFIK DYNAMIC MIDDLEWARES
+# ================================================
+
+http:
+  middlewares:
+    # Security Headers
+    security-headers:
+      headers:
+        frameDeny: true
+        browserXssFilter: true
+        contentTypeNosniff: true
+        forceSTSHeader: true
+        stsIncludeSubdomains: true
+        stsPreload: true
+        stsSeconds: 31536000
+        customFrameOptionsValue: "SAMEORIGIN"
+        customResponseHeaders:
+          X-Robots-Tag: "none,noarchive,nosnippet,notranslate,noimageindex"
+          Server: ""  # Hide server info
+          X-Powered-By: ""  # Hide X-Powered-By
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self';"
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=()"
+
+    # Compression
+    compress:
+      compress:
+        excludedContentTypes:
+          - text/event-stream
+        minResponseBodyBytes: 1024
+
+    # Rate Limiting
+    rate-limit:
+      rateLimit:
+        average: 100  # 100 requests
+        period: 1m    # per minute
+        burst: 50     # allow burst of 50
+
+    # Rate Limiting - Strict (untuk endpoints sensitif)
+    rate-limit-strict:
+      rateLimit:
+        average: 20
+        period: 1m
+        burst: 10
+
+    # IP Whitelist (contoh)
+    ip-whitelist:
+      ipWhiteList:
+        sourceRange:
+          - "127.0.0.1/32"
+          - "192.168.1.0/24"
+          # Tambahkan IP trusted Anda
+
+    # Basic Auth (contoh)
+    # Generate dengan: htpasswd -nb username password
+    basic-auth:
+      basicAuth:
+        users:
+          - "admin:$apr1$abc123$xyz789"  # Ganti dengan hash Anda
+
+    # Circuit Breaker
+    circuit-breaker:
+      circuitBreaker:
+        expression: "NetworkErrorRatio() > 0.3 || ResponseCodeRatio(500, 600, 0, 600) > 0.3"
+        checkPeriod: 10s
+        fallbackDuration: 30s
+        recoveryDuration: 60s
+
+    # Retry
+    retry:
+      retry:
+        attempts: 3
+        initialInterval: 100ms
+
+    # Buffering
+    buffering:
+      buffering:
+        maxRequestBodyBytes: 10485760  # 10MB
+        memRequestBodyBytes: 2097152   # 2MB
+        maxResponseBodyBytes: 10485760 # 10MB
+        memResponseBodyBytes: 2097152  # 2MB
+        retryExpression: "IsNetworkError() && Attempts() < 3"
+
+    # Replace Path (contoh)
+    # strip-prefix:
+    #   stripPrefix:
+    #     prefixes:
+    #       - "/api"
+
+    # Add Prefix (contoh)
+    # add-prefix:
+    #   addPrefix:
+    #     prefix: "/api"
+
+    # Redirect Scheme
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+
+    # Custom Error Pages (Optional)
+    # error-pages:
+    #   errors:
+    #     status:
+    #       - "400-599"
+    #     service: error-pages-service
+    #     query: "/{status}.html"
+
+# TLS Configuration
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      cipherSuites:
+        - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+        - TLS_AES_128_GCM_SHA256
+        - TLS_AES_256_GCM_SHA384
+        - TLS_CHACHA20_POLY1305_SHA256
+      curvePreferences:
+        - CurveP521
+        - CurveP384
+      sniStrict: true
+
+    modern:
+      minVersion: VersionTLS13
+      cipherSuites:
+        - TLS_AES_128_GCM_SHA256
+        - TLS_AES_256_GCM_SHA384
+        - TLS_CHACHA20_POLY1305_SHA256
